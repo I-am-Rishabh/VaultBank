@@ -1,0 +1,72 @@
+# VaultBank: the whole stack.
+#   docker compose up -d --build     -> http://localhost:3000 (app), http://localhost:3000/swagger-ui.html
+#   docker compose up -d postgres    -> only the database, for running the backend from mvnw / your IDE
+# Values come from .env (copy .env.example -> .env). Secrets have no defaults: compose refuses to start
+# without them rather than run with a well-known password.
+name: vaultbank
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: vaultbank-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-vaultbank}
+      POSTGRES_USER: ${DB_USERNAME:-vaultbank}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      TZ: UTC
+    ports:
+      # Published for local development (psql, the backend run from mvnw). Remove in production.
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - vaultbank-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    image: vaultbank-backend:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Inside the compose network the database is "postgres" on its container port, whatever .env
+      # says for the host-side port.
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-vaultbank}
+      DB_USERNAME: ${DB_USERNAME:-vaultbank}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      DEMO_TIME_TRAVEL_ENABLED: ${DEMO_TIME_TRAVEL_ENABLED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      HEALTH_SHOW_DETAILS: never
+      # Requests arrive through nginx: take the client IP/scheme/port from its X-Forwarded-* headers
+      FORWARD_HEADERS_STRATEGY: native
+    # No published port: the API is reached only through nginx, so nobody can bypass the proxy and
+    # its forwarded-IP trust boundary. Swagger UI: http://localhost:3000/swagger-ui.html
+    expose:
+      - "8080"
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+
+  web:
+    build: ./frontend
+    image: vaultbank-web:latest
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "${WEB_PORT:-3000}:8080"
+
+volumes:
+  vaultbank-pgdata:

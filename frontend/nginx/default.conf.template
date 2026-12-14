@@ -1,0 +1,60 @@
+# ${BACKEND_URL} is substituted at container start (nginx image's envsubst step).
+# Plain nginx variables ($host, $remote_addr...) are left alone because they are not environment variables.
+
+# The port the BROWSER used (e.g. 3000 when published as 3000:8080), so links the backend builds
+# (Swagger's server URL) point back through this proxy and not at the container's internal port.
+map $http_host $client_port {
+    "~:(?<port>\d+)$" $port;
+    default           80;
+}
+
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    client_max_body_size 1m;
+
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    # ---- API and API docs: reverse-proxied to Spring Boot ----
+    location /api/ {
+        proxy_pass ${BACKEND_URL};
+        include /etc/nginx/snippets/proxy-headers.conf;
+    }
+    location /v3/api-docs {
+        proxy_pass ${BACKEND_URL};
+        include /etc/nginx/snippets/proxy-headers.conf;
+    }
+    location /swagger-ui {
+        proxy_pass ${BACKEND_URL};
+        include /etc/nginx/snippets/proxy-headers.conf;
+    }
+
+    # Liveness of this container itself (Docker HEALTHCHECK)
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # ---- The React app ----
+    # Hashed file names (index-Bz9x.js) never change content: cache for a year.
+    location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # Everything else is a client-side route (/loans/42): serve index.html, never cached, so a new
+    # deployment is picked up on the next page load.
+    location / {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri /index.html;
+    }
+}
