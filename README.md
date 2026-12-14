@@ -91,9 +91,34 @@ After that, every push to `main` redeploys whichever service changed.
   under the same 512 MB / 0.1 CPU limits, already with the class-data-sharing archive the image builds. Visitors see
   a "waking up" screen during that time instead of errors.
 - **The free database is deleted 30 days after creation** (Render gives 14 more days to upgrade) and has no
-  backups. Move it to a paid plan to keep the data.
+  backups. Move it to a paid plan to keep the data, or [reset it every month](#resetting-the-free-database-every-month) to stay free.
 - Free services can't receive private-network traffic, so here the browser calls the API's public URL directly
   (CORS). In docker compose, nginx proxies the API instead.
+
+### Resetting the free database every month
+
+You can keep the demo free by replacing the database before it expires. Render allows one free database at a time,
+so the old one has to go first. **All demo data is lost**: users, accounts, transactions, FDs and loans. The app
+rebuilds everything else by itself when it starts. Flyway recreates the tables, the bank's internal accounts, the rate
+tables and the admin account. The admin password doesn't change, because the API keeps its `ADMIN_PASSWORD_HASH`
+setting. All other API settings, such as the JWT key and CORS, stay as they are.
+
+Set a calendar reminder for about 25 days after each reset. Render also emails a warning before the database expires.
+
+1. **Delete the old database.** In the Render dashboard, open `vaultbank-demo-db` → **Settings** → **Delete Database**,
+   and type its name to confirm.
+2. **Recreate it from the Blueprint.** Open **Blueprints** → the VaultBank Blueprint → **Manual Sync**. The review
+   shows the missing `vaultbank-demo-db` being created. Apply it. Render creates a new free database and points the
+   API's `DB_*` settings at it.
+3. **Restart the API** once the database shows *Available*. The API normally redeploys by itself when its settings change.
+   If it doesn't, open `vaultbank-demo-api` → **Manual Deploy** → **Deploy latest commit**.
+4. **Check that it worked.** The API's **Logs** should show `Successfully applied 7 migrations` and then
+   `Started VaultBankApplication`. Open the site, log in as admin, and register a test customer.
+
+If the API logs show database connection errors after the reset, the settings weren't updated. Open the new
+database's **Connect** panel and copy its internal hostname, port, database, username and password. Put them into
+`vaultbank-demo-api` → **Environment** as `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME` and `DB_PASSWORD`, then
+save. The API redeploys.
 
 ---
 
