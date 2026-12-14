@@ -7,6 +7,9 @@ always balanced, **concurrency-safe transfers**, **idempotent payment APIs**, fi
 compounding, loans with credit scoring, EMI schedules and nightly auto-debit, an admin console and an
 **append-only audit log**.
 
+**Live demo: https://vaultbank-demo-4pud.onrender.com.** Register as a customer to try it. It runs on a free plan, so the
+first visit after a quiet period shows a "waking up" screen for a few minutes.
+
 **Stack:** Java 21 · Spring Boot 4 · Spring Security (JWT) · Spring Data JPA · PostgreSQL 17 · Flyway ·
 Testcontainers · React 19 · TypeScript · Vite · Tailwind · React Query · Recharts · Docker · GitHub Actions
 
@@ -77,7 +80,7 @@ Check the stack end to end (the same script CI runs):
    Render receives only the hash, never the password. Keep the password private, unlike the local demo's `Admin@123`.
 2. On Render: **New → Blueprint**. Connect this repository and paste the hash when Render asks for `ADMIN_PASSWORD_HASH`.
    Render creates all three resources and generates the JWT signing key itself.
-3. Open `https://vaultbank-demo.onrender.com`. If Render gave either service a different URL (service names are global), update two settings:
+3. Open the static site's URL (for this repo's demo: https://vaultbank-demo-4pud.onrender.com). If Render gave either service a different URL (service names are global), update two settings:
    - `VITE_API_BASE_URL` on the static site, then redeploy it;
    - `CORS_ALLOWED_ORIGINS` on the API.
 
