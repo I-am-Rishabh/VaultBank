@@ -1,5 +1,7 @@
 # VaultBank
 
+[![CI](https://github.com/I-am-Rishabh/VaultBank/actions/workflows/ci.yml/badge.svg)](https://github.com/I-am-Rishabh/VaultBank/actions/workflows/ci.yml)
+
 A digital banking system built as production-style software, not a CRUD demo: a **double-entry ledger** that is
 always balanced, **concurrency-safe transfers**, **idempotent payment APIs**, fixed deposits with quarterly
 compounding, loans with credit scoring, EMI schedules and nightly auto-debit, an admin console and an
