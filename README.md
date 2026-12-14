@@ -14,6 +14,7 @@ Testcontainers · React 19 · TypeScript · Vite · Tailwind · React Query · R
 
 ## Contents
 - [Quick start](#quick-start)
+- [Deploying to Render](#deploying-to-render)
 - [Architecture](#architecture)
 - [How money moves: the ledger](#how-money-moves-the-ledger)
 - [Key design decisions](#key-design-decisions)
@@ -59,6 +60,37 @@ Check the stack end to end (the same script CI runs):
 5. **Loans:** preview ₹3,00,000 over 24 months (instant approval at 800), apply, then accept: the money is disbursed through the ledger.
 6. Sign in as **admin**: approve the held transfer, freeze an account, change a rate, read the audit log.
    With `DEMO_TIME_TRAVEL_ENABLED=true`, run the EMI job "as of" a future date to see auto-debit, missed EMIs, late fees and the credit-score penalty.
+
+---
+
+## Deploying to Render
+
+[render.yaml](render.yaml) is a Render Blueprint that sets up the public demo on Render's free tier:
+- a **static site** for the React app, served from Render's CDN;
+- a **Docker web service** for the API;
+- a **PostgreSQL** database that accepts only internal connections.
+
+1. **Choose an admin password.** Then get its BCrypt hash, for example:
+   ```bash
+   docker run --rm httpd:2.4-alpine htpasswd -nbB -C 10 admin 'YourStrongPassword' | cut -d: -f2
+   ```
+   Render receives only the hash, never the password. Keep the password private, unlike the local demo's `Admin@123`.
+2. On Render: **New → Blueprint**. Connect this repository and paste the hash when Render asks for `ADMIN_PASSWORD_HASH`.
+   Render creates all three resources and generates the JWT signing key itself.
+3. Open `https://vaultbank-demo.onrender.com`. If Render gave either service a different URL (service names are global), update two settings:
+   - `VITE_API_BASE_URL` on the static site, then redeploy it;
+   - `CORS_ALLOWED_ORIGINS` on the API.
+
+After that, every push to `main` redeploys whichever service changed.
+
+**What the free tier means:**
+- **The API sleeps after 15 idle minutes**, and a cold start takes about 4–5 minutes. It was measured locally
+  under the same 512 MB / 0.1 CPU limits, already with the class-data-sharing archive the image builds. Visitors see
+  a "waking up" screen during that time instead of errors.
+- **The free database is deleted 30 days after creation** (Render gives 14 more days to upgrade) and has no
+  backups. Move it to a paid plan to keep the data.
+- Free services can't receive private-network traffic, so here the browser calls the API's public URL directly
+  (CORS). In docker compose, nginx proxies the API instead.
 
 ---
 
@@ -335,6 +367,7 @@ frontend/                    React SPA
   nginx/  Dockerfile         production web server + reverse proxy
 scripts/smoke-test.sh        end-to-end check of a running stack
 docker-compose.yml           postgres + backend + web
+render.yaml                  Render Blueprint for the public demo
 .github/workflows/ci.yml     CI
 ```
 

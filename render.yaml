@@ -1,0 +1,120 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Creates the public demo on Render's free tier:
+#   vaultbank-demo      static site (React build, served from Render's CDN)
+#   vaultbank-demo-api  Docker web service (Spring Boot)
+#   vaultbank-demo-db   PostgreSQL (internal connections only)
+#
+# Free-tier facts to know (render.com/docs/free):
+#   - the API sleeps after 15 idle minutes; a cold start takes a few minutes. The web app shows a
+#     "waking up" screen meanwhile (frontend/src/components/ServerWakeGate.tsx).
+#   - the free database is DELETED 30 days after creation (14-day grace period to upgrade), with no backups.
+#   - free web services cannot receive private-network traffic, so the browser calls the API's public
+#     URL directly (CORS), instead of going through a proxy as in docker-compose.
+#
+# If Render gives a service a different URL than https://<name>.onrender.com (names are global and the
+# name may be taken), update VITE_API_BASE_URL (static site, then redeploy it) and CORS_ALLOWED_ORIGINS (API).
+
+databases:
+  - name: vaultbank-demo-db
+    plan: free
+    region: singapore
+    databaseName: vaultbank
+    user: vaultbank
+    postgresMajorVersion: "17"
+    ipAllowList: []                     # no access from the internet: only Render services in the same region
+
+services:
+  - type: web
+    name: vaultbank-demo-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health/readiness
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      - key: PORT                        # tells Render which port the app listens on
+        value: "8080"
+      - key: DB_HOST
+        fromDatabase:
+          name: vaultbank-demo-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: vaultbank-demo-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: vaultbank-demo-db
+          property: database
+      - key: DB_USERNAME
+        fromDatabase:
+          name: vaultbank-demo-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: vaultbank-demo-db
+          property: password
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: JWT_SECRET                  # Render generates a random base64 256-bit key once
+        generateValue: true
+      - key: ADMIN_PASSWORD_HASH         # asked for when the Blueprint is created; BCrypt hash, never the password
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://vaultbank-demo.onrender.com
+      - key: FORWARD_HEADERS_STRATEGY    # Render's load balancer terminates TLS and sets X-Forwarded-*
+        value: native
+      - key: DEMO_TIME_TRAVEL_ENABLED    # lets the (private) admin run EMI/FD jobs for future dates in demos
+        value: "true"
+      - key: BCRYPT_STRENGTH             # 0.1 CPU: cost 12 would make every login take seconds
+        value: "10"
+      - key: HEALTH_SHOW_DETAILS
+        value: never
+      # 512 MB / 0.1 CPU: small fixed heap share, serial GC, C1-only JIT (much less CPU spent compiling
+      # during startup). Measured locally under the same limits: ~210 MB used.
+      - key: JAVA_TOOL_OPTIONS
+        value: >-
+          -XX:MaxRAMPercentage=55 -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+          -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=192m -Xss512k
+          -XX:ActiveProcessorCount=1 -XX:+ExitOnOutOfMemoryError
+
+  - type: web
+    name: vaultbank-demo
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci --no-audit --no-fund && npm run build
+    staticPublishPath: ./dist
+    buildFilter:
+      paths:
+        - frontend/**
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_BASE_URL           # baked into the build
+        value: https://vaultbank-demo-api.onrender.com/api/v1
+    routes:
+      # Client-side routes (/loans/42) all serve the app; real files (assets) are served as they are
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.onrender.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
